@@ -1,0 +1,1897 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام متابعة واستهلاك أسطوانات الأكسجين الذكي</title>
+    <!-- تحميل Tailwind CSS للتصميم المتجاوب -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- تحميل خط Cairo العربي العصري -->
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <!-- أيقونات Lucide -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Cairo', sans-serif;
+            background-color: #f1f5f9;
+        }
+        /* تحسين مظهر التمرير */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #e2e8f0;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #94a3b8;
+            border-radius: 4px;
+        }
+        .loader {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #0284c7;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+            display: inline-block;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        /* تنسيق الطباعة وتصدير PDF الشهري */
+        @media print {
+            body {
+                background-color: #ffffff !important;
+                padding: 0 !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            #monthly-pdf-report {
+                display: block !important;
+                position: static !important;
+                width: 100% !important;
+                box-shadow: none !important;
+                border: none !important;
+            }
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased pb-12">
+
+    <!-- شريط التنبيهات المخصص (بديل alert) -->
+    <div id="toast-container" class="no-print fixed top-4 left-4 right-4 md:left-auto md:right-6 md:w-96 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- الترويسة الرئيسية -->
+    <header class="no-print bg-gradient-to-l from-sky-800 to-cyan-700 text-white shadow-lg sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="bg-white/20 p-2.5 rounded-xl backdrop-blur-sm">
+                    <i data-lucide="activity" class="w-7 h-7 text-white"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <h1 class="text-xl md:text-2xl font-bold tracking-tight">نظام متابعة الغازات الطبية (O₂)</h1>
+                        <span id="cloud-sync-badge" class="text-[11px] bg-emerald-500/20 border border-emerald-300/40 text-emerald-100 px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                            <span class="w-2 h-2 rounded-full bg-amber-300 animate-pulse" id="cloud-dot"></span>
+                            <span id="cloud-status-label">جاري الاتصال بالسحابة...</span>
+                        </span>
+                    </div>
+                    <p class="text-xs md:text-sm text-sky-100">حفظ سحابي فوري • تقرير شهري PDF • متابعة يومية وأسبوعية للضفات</p>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <!-- اختيار الشهر وتصدير تقرير PDF -->
+                <div class="flex items-center bg-white/15 rounded-lg p-1 gap-1">
+                    <input type="month" id="report-month-picker" class="bg-transparent text-white text-xs font-bold px-2 py-1 outline-none cursor-pointer" title="اختر الشهر للتقرير">
+                    <button onclick="openMonthlyPDFReport()" class="bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-1.5 rounded-md text-xs md:text-sm font-bold flex items-center gap-1.5 transition shadow-xs">
+                        <i data-lucide="file-text" class="w-4 h-4"></i>
+                        <span>تقرير شهري PDF</span>
+                    </button>
+                </div>
+                <button onclick="exportToCSV()" class="bg-white/15 hover:bg-white/25 text-white px-3 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 transition">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">Excel (CSV)</span>
+                </button>
+                <!-- أزرار تصدير واستيراد ملف Backup للبيانات (JSON) -->
+                <button onclick="exportBackupJSON()" class="bg-amber-500/90 hover:bg-amber-600 text-white px-3 py-2 rounded-lg text-sm font-semibold flex items-center gap-1.5 transition" title="تحميل ملف Backup للبيانات (JSON)">
+                    <i data-lucide="hard-drive-download" class="w-4 h-4"></i>
+                    <span class="hidden md:inline">Backup</span>
+                </button>
+                <label class="cursor-pointer bg-indigo-500/90 hover:bg-indigo-600 text-white px-3 py-2 rounded-lg text-sm font-semibold flex items-center gap-1.5 transition" title="استعادة البيانات من ملف Backup (JSON)">
+                    <i data-lucide="hard-drive-upload" class="w-4 h-4"></i>
+                    <span class="hidden md:inline">استعادة</span>
+                    <input type="file" accept=".json,application/json" class="hidden" onchange="importBackupJSON(event)">
+                </label>
+                <button onclick="resetToDefaults()" class="bg-rose-500/80 hover:bg-rose-600 text-white px-3 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 transition" title="استعادة الإعدادات الافتراضية">
+                    <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- شريط التبويبات الرئيسي (Tabs Navigation) -->
+    <div class="no-print bg-white border-b border-slate-200 shadow-2xs sticky top-[72px] z-30">
+        <div class="max-w-7xl mx-auto px-4 flex items-center gap-2 overflow-x-auto py-2">
+            <button id="tab-btn-main" onclick="switchMainTab('main')" class="px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 bg-sky-700 text-white shadow-xs transition whitespace-nowrap">
+                <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+                <span>لوحة المتابعة والتسجيل اليومي</span>
+            </button>
+            <button id="tab-btn-settings" onclick="switchMainTab('settings')" class="px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 bg-slate-100 text-slate-600 hover:bg-slate-200 transition whitespace-nowrap">
+                <i data-lucide="settings" class="w-4 h-4"></i>
+                <span>إعدادات التشغيل وتوزيع الضفات</span>
+            </button>
+        </div>
+    </div>
+
+    <main class="no-print max-w-7xl mx-auto px-4 mt-6 space-y-6">
+
+        <!-- ==================== التبويب الأول: لوحة المتابعة والتسجيل ==================== -->
+        <div id="tab-content-main" class="space-y-6">
+
+            <!-- داش بورد مختصر (Summary Dashboard) -->
+            <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <!-- كارت 1: توزيع العهدة والرصيد -->
+                <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs flex items-start justify-between">
+                    <div>
+                        <span class="text-xs font-bold text-slate-500 block">عهدة الأسطوانات الكلية</span>
+                        <div class="text-2xl font-extrabold text-slate-800 mt-1" id="dash-total-cyl">25 أسطوانة</div>
+                        <div class="text-xs text-slate-600 mt-1.5 flex items-center gap-2">
+                            <span>مركب: <strong id="dash-mounted" class="text-sky-700">11</strong></span>
+                            <span class="text-slate-300">|</span>
+                            <span>بالمخزن: <strong id="dash-store" class="text-emerald-700">14</strong></span>
+                        </div>
+                        <div class="text-xs text-slate-600 mt-1 flex items-center gap-2">
+                            <span>ممتلئة: <strong id="dash-store-full" class="text-emerald-700">14</strong></span>
+                            <span class="text-slate-300">|</span>
+                            <span>فارغة: <strong id="dash-store-empty" class="text-amber-700">0</strong></span>
+                        </div>
+                    </div>
+                    <div class="bg-sky-50 p-2.5 rounded-xl text-sky-600">
+                        <i data-lucide="cylinder" class="w-6 h-6"></i>
+                    </div>
+                </div>
+
+                <!-- كارت 2: كفاية المحطة الأساسية (A + B) -->
+                <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs flex items-start justify-between">
+                    <div>
+                        <span class="text-xs font-bold text-slate-500 block">كفاية المحطة الأساسية (أوتوماتيك)</span>
+                        <div class="text-2xl font-extrabold text-sky-800 mt-1" id="dash-primary-days">5.1 يوم</div>
+                        <div class="text-xs text-slate-600 mt-1.5">
+                            ضفة A (<span id="dash-b1-days">2.9</span> ي) + ضفة B (<span id="dash-b2-days">2.2</span> ي)
+                        </div>
+                    </div>
+                    <div class="bg-indigo-50 p-2.5 rounded-xl text-indigo-600">
+                        <i data-lucide="gauge" class="w-6 h-6"></i>
+                    </div>
+                </div>
+
+                <!-- كارت 3: الاستهلاك النظري وكفاية العهدة -->
+                <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs flex items-start justify-between">
+                    <div>
+                        <span class="text-xs font-bold text-slate-500 block">معدل الاستهلاك النظري</span>
+                        <div class="text-2xl font-extrabold text-teal-800 mt-1" id="dash-weekly-cyl">5.49 <span class="text-sm font-bold">أسطوانة/أسبوع</span></div>
+                        <div class="text-xs text-slate-600 mt-1.5">
+                            كفاية العهدة الكلية: <strong id="dash-total-weeks" class="text-teal-700">4.56 أسبوع</strong>
+                        </div>
+                    </div>
+                    <div class="bg-teal-50 p-2.5 rounded-xl text-teal-600">
+                        <i data-lucide="trending-up" class="w-6 h-6"></i>
+                    </div>
+                </div>
+
+                <!-- كارت 4: حالة التبديل الأسبوعي والاحتياطي -->
+                <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs flex items-start justify-between">
+                    <div>
+                        <span class="text-xs font-bold text-slate-500 block">المُبدل منذ آخر ثلاثاء</span>
+                        <div class="text-2xl font-extrabold text-amber-700 mt-1"><span id="dash-unsettled-swaps">0</span> <span class="text-sm font-bold">أسطوانة</span></div>
+                        <div class="text-xs text-slate-600 mt-1.5">
+                        كفاية الاحتياطية (1+2): <strong id="dash-backup-days" class="text-amber-700">2.9 يوم</strong>
+                    </div>
+                </div>
+                <div class="bg-amber-50 p-2.5 rounded-xl text-amber-600">
+                    <i data-lucide="refresh-cw" class="w-6 h-6"></i>
+                </div>
+            </div>
+        </section>
+
+        <!-- القسم 2: تسجيل القراءات اليومية (قبل العمل وبعد العمل + عدد المخارج المستخدمة) -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3 mb-4">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="calendar-check" class="w-5 h-5 text-teal-600"></i>
+                    <h2 class="text-lg font-bold text-slate-800">2. المتابعة اليومية للتشغيل (قبل العمل وبعد العمل + عدد المخارج)</h2>
+                </div>
+                <span class="text-xs bg-teal-50 text-teal-800 px-3 py-1 rounded-full font-semibold">يحسب الاستهلاك الفعلي لليوم ويقارنه بعدد المخارج العاملة</span>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <!-- نموذج تسجيل قراءة اليوم (قبل وبعد) -->
+                <div class="lg:col-span-5 bg-slate-50 p-4 rounded-xl border border-slate-200/80 space-y-3">
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">تاريخ يوم العمل</label>
+                            <input type="date" id="shift-date" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-semibold">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-teal-800 mb-1">عدد المخارج المستخدمة اليوم</label>
+                            <input type="number" id="shift-outlets" min="0" max="50" value="2" class="w-full bg-teal-50/60 border border-teal-300 rounded-lg px-2.5 py-1.5 text-sm font-extrabold text-teal-900">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs text-slate-500 mb-1">ساعات التشغيل الفعلي اليوم</label>
+                            <input type="number" id="shift-hours" min="1" max="24" step="0.5" value="8" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-bold">
+                        </div>
+                        <div>
+                            <label class="block text-xs text-slate-500 mb-1">أسطوانات بدلت أثناء اليوم</label>
+                            <input type="number" id="shift-replaced" min="0" max="20" value="0" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-bold text-amber-800">
+                        </div>
+                    </div>
+
+                    <!-- قراءة قبل العمل (9 صباحاً) -->
+                    <div class="bg-white p-3 rounded-xl border border-sky-200 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-sky-800">قراءات قبل العمل (بداية الوردية - بار)</span>
+                            <button type="button" onclick="copyLastAfterToBefore()" class="text-[11px] text-sky-600 hover:underline font-semibold">نسخ آخر قراءة نهاية عمل</button>
+                        </div>
+                        <div class="grid grid-cols-4 gap-2">
+                            <div>
+                                <label class="block text-[10px] text-slate-500 text-center">ضفة A</label>
+                                <input type="number" id="pre-b1" min="0" max="250" placeholder="100" class="w-full border border-slate-300 rounded px-1.5 py-1 text-center text-xs font-bold">
+                            </div>
+                            <div>
+                                <label class="block text-[10px] text-slate-500 text-center">ضفة B</label>
+                                <input type="number" id="pre-b2" min="0" max="250" placeholder="100" class="w-full border border-slate-300 rounded px-1.5 py-1 text-center text-xs font-bold">
+                            </div>
+                            <div>
+                                <label class="block text-[10px] text-slate-500 text-center">احتياطي 1</label>
+                                <input type="number" id="pre-b3" min="0" max="250" placeholder="100" class="w-full border border-slate-300 rounded px-1.5 py-1 text-center text-xs font-bold">
+                            </div>
+                            <div>
+                                <label class="block text-[10px] text-slate-500 text-center">احتياطي 2</label>
+                                <input type="number" id="pre-b4" min="0" max="250" placeholder="100" class="w-full border border-slate-300 rounded px-1.5 py-1 text-center text-xs font-bold">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- قراءة بعد العمل (5 مساءً) -->
+                    <div class="bg-white p-3 rounded-xl border border-emerald-200 space-y-2">
+                        <span class="text-xs font-bold text-emerald-800 block">قراءات بعد العمل (نهاية الوردية - بار)</span>
+                        <div class="grid grid-cols-4 gap-2">
+                            <div>
+                                <label class="block text-[10px] text-slate-500 text-center">ضفة A</label>
+                                <input type="number" id="post-b1" min="0" max="250" placeholder="بار" class="w-full border border-slate-300 rounded px-1.5 py-1 text-center text-xs font-bold">
+                            </div>
+                            <div>
+                                <label class="block text-[10px] text-slate-500 text-center">ضفة B</label>
+                                <input type="number" id="post-b2" min="0" max="250" placeholder="بار" class="w-full border border-slate-300 rounded px-1.5 py-1 text-center text-xs font-bold">
+                            </div>
+                            <div>
+                                <label class="block text-[10px] text-slate-500 text-center">احتياطي 1</label>
+                                <input type="number" id="post-b3" min="0" max="250" placeholder="بار" class="w-full border border-slate-300 rounded px-1.5 py-1 text-center text-xs font-bold">
+                            </div>
+                            <div>
+                                <label class="block text-[10px] text-slate-500 text-center">احتياطي 2</label>
+                                <input type="number" id="post-b4" min="0" max="250" placeholder="بار" class="w-full border border-slate-300 rounded px-1.5 py-1 text-center text-xs font-bold">
+                            </div>
+                        </div>
+                    </div>
+
+                    <button onclick="saveDailyShiftReading()" class="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 rounded-xl text-sm flex items-center justify-center gap-2 transition shadow-xs">
+                        <i data-lucide="save" class="w-4 h-4"></i>
+                        <span>حفظ قراءة اليوم (قبل وبعد العمل)</span>
+                    </button>
+                </div>
+
+                <!-- جدول سجل القراءات اليومية (قبل وبعد العمل) -->
+                <div class="lg:col-span-7">
+                    <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                        <table class="w-full text-right text-xs">
+                            <thead class="bg-slate-100 text-slate-700 border-b border-slate-200">
+                                <tr>
+                                    <th class="p-2.5">اليوم والتاريخ</th>
+                                    <th class="p-2.5">المخارج العاملة</th>
+                                    <th class="p-2.5">رصيد قبل العمل</th>
+                                    <th class="p-2.5">رصيد بعد العمل</th>
+                                    <th class="p-2.5">المبدل</th>
+                                    <th class="p-2.5 bg-teal-50 text-teal-900">الاستهلاك الفعلي</th>
+                                    <th class="p-2.5">النظري للمخارج</th>
+                                    <th class="p-2.5">حذف</th>
+                                </tr>
+                            </thead>
+                            <tbody id="daily-shifts-tbody" class="divide-y divide-slate-100">
+                                <!-- يتم تعبئة القراءات اليومية تلقائياً -->
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="text-[11px] text-slate-500 mt-2">
+                        * يقوم النظام بحساب الاستهلاك النظري لكل يوم بناءً على <strong>عدد المخارج المستخدمة في ذلك اليوم</strong> × معدل تدفق المخرج × ساعات العمل، ومقارنته بالفرق الفعلي بين قراءة قبل العمل وبعد العمل.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- القسم 1.5: سجل التبديل اليومي للأسطوانات خلال الأسبوع -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3 mb-4">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="refresh-cw" class="w-5 h-5 text-amber-600"></i>
+                    <h2 class="text-lg font-bold text-slate-800">3. سجل التبديل اليومي للأسطوانات (يُجمع تلقائياً ليوم الثلاثاء)</h2>
+                </div>
+                <div class="bg-amber-50 text-amber-800 px-3 py-1 rounded-full text-xs font-bold">
+                    إجمالي المبدل منذ آخر ثلاثاء: <span id="daily-replaced-sum-badge" class="text-sm font-extrabold">0</span> أسطوانة
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                <!-- نموذج إضافة تبديل يومي -->
+                <div class="lg:col-span-5 bg-slate-50 p-4 rounded-xl border border-slate-200/80 space-y-3">
+                    <h3 class="text-xs font-bold text-slate-700">إضافة حركة تبديل أسطوانات (يومية)</h3>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs text-slate-500 mb-1">تاريخ التبديل</label>
+                            <input type="date" id="swap-date" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-semibold">
+                        </div>
+                        <div>
+                            <label class="block text-xs text-slate-500 mb-1">عدد الأسطوانات المبدلة</label>
+                            <input type="number" id="swap-count" min="1" max="20" value="3" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-bold text-amber-800">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs text-slate-500 mb-1">الضفة التي تم تبديلها</label>
+                            <select id="swap-bank" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold">
+                                <option value="الأساسية - ضفة (A)">الأساسية - ضفة (A)</option>
+                                <option value="الأساسية - ضفة (B)">الأساسية - ضفة (B)</option>
+                                <option value="الاحتياطية - ضفة (1)">الاحتياطية - ضفة (1)</option>
+                                <option value="الاحتياطية - ضفة (2)">الاحتياطية - ضفة (2)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs text-slate-500 mb-1">القائم بالتبديل</label>
+                            <input type="text" id="swap-operator" placeholder="اسم الفني" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs">
+                        </div>
+                    </div>
+                    <button onclick="addDailySwap()" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 rounded-xl text-sm flex items-center justify-center gap-2 transition shadow-xs">
+                        <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                        <span>تسجيل تبديل اليوم</span>
+                    </button>
+                </div>
+
+                <!-- قائمة التبديلات المسجلة خلال الأسبوع الجاري -->
+                <div class="lg:col-span-7">
+                    <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                        <table class="w-full text-right text-xs">
+                            <thead class="bg-slate-100 text-slate-700 border-b border-slate-200">
+                                <tr>
+                                    <th class="p-2.5">التاريخ (اليوم)</th>
+                                    <th class="p-2.5">الضفة المستبدلة</th>
+                                    <th class="p-2.5">العدد</th>
+                                    <th class="p-2.5">المسؤول</th>
+                                    <th class="p-2.5">الحالة</th>
+                                    <th class="p-2.5">حذف</th>
+                                </tr>
+                            </thead>
+                            <tbody id="daily-swaps-tbody" class="divide-y divide-slate-100">
+                                <!-- يتم تعبئة التبديلات اليومية تلقائياً -->
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="text-[11px] text-slate-500 mt-2">
+                        * يتم تجميع كافة التبديلات المسجلة منذ آخر قراءة ثلاثاء تلقائياً في خانة "أسطوانات استُبدلت خلال الأسبوع" بالأسفل، وتُرحّل عند حفظ قراءة الثلاثاء.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- القسم 2: تسجيل قراءة يوم الثلاثاء (يدوياً أو بالصورة) -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3 mb-4">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="camera" class="w-5 h-5 text-emerald-600"></i>
+                    <h2 class="text-lg font-bold text-slate-800">4. تسجيل قراءات الضفات الـ 4 (نهاية كل يوم ثلاثاء)</h2>
+                </div>
+                <span class="text-xs bg-emerald-50 text-emerald-700 px-3 py-1 rounded-full font-semibold">يدعم قراءة العداد من الصورة بالذكاء الاصطناعي</span>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- نموذج إدخال القراءات للضفات الأربعة -->
+                <div class="lg:col-span-8 space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">تاريخ القراءة (يوم الثلاثاء)</label>
+                            <input type="date" id="reading-date" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold focus:ring-2 focus:ring-sky-500 outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">إجمالي المبدل خلال الأسبوع (تلقائي)</label>
+                            <input type="number" id="replaced-cylinders" min="0" max="100" value="0" class="w-full bg-amber-50/70 border border-amber-300 rounded-xl px-3 py-2 text-sm font-extrabold text-amber-900 focus:ring-2 focus:ring-amber-500 outline-none">
+                            <p class="text-[11px] text-amber-700 mt-0.5">يُحسب تلقائياً من السجل اليومي أعلاه (ويمكن تعديله)</p>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">اسم الفني / المسؤول</label>
+                            <input type="text" id="operator-name" placeholder="مثال: م. أحمد" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-sky-500 outline-none">
+                        </div>
+                    </div>
+
+                    <!-- بطاقات قراءة الضفات الأربعة + زر الكاميرا لكل ضفة -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <!-- ضفة A -->
+                        <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 flex items-center justify-between gap-3">
+                            <div class="flex-1">
+                                <label class="block text-xs font-bold text-sky-800 mb-1">الأساسية - ضفة (A) [<span id="lbl-b1">4</span> أسطوانات]</label>
+                                <div class="flex items-center gap-2">
+                                    <input type="number" id="p-bank-1" min="0" max="250" placeholder="الضغط بالبار" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base font-bold text-slate-800">
+                                    <span class="text-xs font-bold text-slate-500">بار</span>
+                                </div>
+                            </div>
+                            <label class="cursor-pointer bg-sky-600 hover:bg-sky-700 text-white p-3 rounded-xl flex flex-col items-center justify-center gap-1 transition shadow-xs" title="التقاط أو رفع صورة عداد ضفة A">
+                                <i data-lucide="camera" class="w-5 h-5"></i>
+                                <span class="text-[10px] font-bold">صورة العداد</span>
+                                <input type="file" accept="image/*" capture="environment" class="hidden" onchange="handleGaugeImage(event, 1)">
+                            </label>
+                        </div>
+
+                        <!-- ضفة B -->
+                        <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 flex items-center justify-between gap-3">
+                            <div class="flex-1">
+                                <label class="block text-xs font-bold text-sky-800 mb-1">الأساسية - ضفة (B) [<span id="lbl-b2">3</span> أسطوانات]</label>
+                                <div class="flex items-center gap-2">
+                                    <input type="number" id="p-bank-2" min="0" max="250" placeholder="الضغط بالبار" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base font-bold text-slate-800">
+                                    <span class="text-xs font-bold text-slate-500">بار</span>
+                                </div>
+                            </div>
+                            <label class="cursor-pointer bg-sky-600 hover:bg-sky-700 text-white p-3 rounded-xl flex flex-col items-center justify-center gap-1 transition shadow-xs" title="التقاط أو رفع صورة عداد ضفة B">
+                                <i data-lucide="camera" class="w-5 h-5"></i>
+                                <span class="text-[10px] font-bold">صورة العداد</span>
+                                <input type="file" accept="image/*" capture="environment" class="hidden" onchange="handleGaugeImage(event, 2)">
+                            </label>
+                        </div>
+
+                        <!-- ضفة 1 احتياطي -->
+                        <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 flex items-center justify-between gap-3">
+                            <div class="flex-1">
+                                <label class="block text-xs font-bold text-amber-800 mb-1">الاحتياطية - ضفة (1) [<span id="lbl-b3">2</span> أسطوانة]</label>
+                                <div class="flex items-center gap-2">
+                                    <input type="number" id="p-bank-3" min="0" max="250" placeholder="الضغط بالبار" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base font-bold text-slate-800">
+                                    <span class="text-xs font-bold text-slate-500">بار</span>
+                                </div>
+                            </div>
+                            <label class="cursor-pointer bg-amber-600 hover:bg-amber-700 text-white p-3 rounded-xl flex flex-col items-center justify-center gap-1 transition shadow-xs" title="التقاط أو رفع صورة عداد ضفة 1">
+                                <i data-lucide="camera" class="w-5 h-5"></i>
+                                <span class="text-[10px] font-bold">صورة العداد</span>
+                                <input type="file" accept="image/*" capture="environment" class="hidden" onchange="handleGaugeImage(event, 3)">
+                            </label>
+                        </div>
+
+                        <!-- ضفة 2 احتياطي -->
+                        <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 flex items-center justify-between gap-3">
+                            <div class="flex-1">
+                                <label class="block text-xs font-bold text-amber-800 mb-1">الاحتياطية - ضفة (2) [<span id="lbl-b4">2</span> أسطوانة]</label>
+                                <div class="flex items-center gap-2">
+                                    <input type="number" id="p-bank-4" min="0" max="250" placeholder="الضغط بالبار" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-base font-bold text-slate-800">
+                                    <span class="text-xs font-bold text-slate-500">بار</span>
+                                </div>
+                            </div>
+                            <label class="cursor-pointer bg-amber-600 hover:bg-amber-700 text-white p-3 rounded-xl flex flex-col items-center justify-center gap-1 transition shadow-xs" title="التقاط أو رفع صورة عداد ضفة 2">
+                                <i data-lucide="camera" class="w-5 h-5"></i>
+                                <span class="text-[10px] font-bold">صورة العداد</span>
+                                <input type="file" accept="image/*" capture="environment" class="hidden" onchange="handleGaugeImage(event, 4)">
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
+                        <button onclick="saveTuesdayReading()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-6 py-2.5 rounded-xl shadow-sm flex items-center gap-2 transition">
+                            <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+                            <span>حفظ قراءة الثلاثاء وحساب الاستهلاك الفعلي</span>
+                        </button>
+                        <span class="text-xs text-slate-500">يتم حساب الفرق باللترات بين قراءة اليوم والقراءة السابقة + الأسطوانات المستبدلة</span>
+                    </div>
+                </div>
+
+                <!-- نافذة معاينة وتحليل صورة العداد بالذكاء الاصطناعي -->
+                <div class="lg:col-span-4 bg-slate-900 text-white rounded-2xl p-4 flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-xs font-bold text-sky-400 flex items-center gap-1.5">
+                                <i data-lucide="scan-eye" class="w-4 h-4"></i> قارئ العدادات الذكي (AI Vision)
+                            </span>
+                            <span id="ai-target-badge" class="text-[11px] bg-slate-800 px-2 py-0.5 rounded text-slate-300">بانتظار صورة</span>
+                        </div>
+                        <div id="image-preview-box" class="w-full h-44 bg-slate-800/80 rounded-xl border border-dashed border-slate-600 flex flex-col items-center justify-center overflow-hidden relative">
+                            <i data-lucide="image-plus" class="w-8 h-8 text-slate-500 mb-1"></i>
+                            <p class="text-xs text-slate-400 text-center px-4">اضغط على زر "صورة العداد" بجانب أي ضفة لالتقاط صورة العداد واستخراج القراءة تلقائياً</p>
+                        </div>
+                    </div>
+                    <div id="ai-result-box" class="mt-3 bg-slate-800 rounded-xl p-3 text-xs space-y-1">
+                        <p class="text-slate-400">حالة التحليل: <span id="ai-status-text" class="text-white font-semibold">جاهز لاستقبال الصور</span></p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- القسم 3: سجل قراءات الثلاثاء وتحليل معدل الاستهلاك الفعلي -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3 mb-4">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="bar-chart-3" class="w-5 h-5 text-indigo-600"></i>
+                    <h2 class="text-lg font-bold text-slate-800">5. سجل قراءات الثلاثاء ومقارنة الاستهلاك الفعلي بالنظري</h2>
+                </div>
+                <div id="avg-actual-badge" class="bg-indigo-50 text-indigo-800 px-3 py-1.5 rounded-xl text-xs font-bold">
+                    متوسط الاستهلاك الفعلي: -- لتر/أسبوع
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-right border-collapse text-sm">
+                    <thead>
+                        <tr class="bg-slate-100 text-slate-700 border-b border-slate-200 text-xs">
+                            <th class="p-3 rounded-tr-lg">التاريخ (الثلاثاء)</th>
+                            <th class="p-3">ضفة A<br><span class="text-[10px] text-slate-500">(الضغط × العدد)</span></th>
+                            <th class="p-3">ضفة B<br><span class="text-[10px] text-slate-500">(الضغط × العدد)</span></th>
+                            <th class="p-3">احتياطي 1<br><span class="text-[10px] text-slate-500">(الضغط × العدد)</span></th>
+                            <th class="p-3">احتياطي 2<br><span class="text-[10px] text-slate-500">(الضغط × العدد)</span></th>
+                            <th class="p-3">الرصيد المتاح بالمحطات</th>
+                            <th class="p-3">أسطوانات استُبدلت</th>
+                            <th class="p-3 bg-sky-50 text-sky-900">الاستهلاك الفعلي (لتر)</th>
+                            <th class="p-3 bg-emerald-50 text-emerald-900">المعدل الفعلي (لتر/ساعة)</th>
+                            <th class="p-3">المقارنة مع النظري</th>
+                            <th class="p-3 rounded-tl-lg">حذف</th>
+                        </tr>
+                    </thead>
+                    <tbody id="readings-table-body" class="divide-y divide-slate-100">
+                        <!-- يتم تعبئة الصفوف تلقائياً عبر JavaScript -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        </div> <!-- نهاية التبويب الأول -->
+
+        <!-- ==================== التبويب الثاني: إعدادات التشغيل وتوزيع الضفات ==================== -->
+        <div id="tab-content-settings" class="hidden space-y-6">
+            <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3 mb-4">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="sliders" class="w-5 h-5 text-sky-600"></i>
+                        <h2 class="text-lg font-bold text-slate-800">إعدادات التشغيل وتوزيع الضفات (قابلة للتعديل مستقبلاً)</h2>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs bg-sky-50 text-sky-700 px-3 py-1 rounded-full font-semibold">يتم تحديث الحسابات وحفظها سحابياً تلقائياً</span>
+                        <button onclick="switchMainTab('main')" class="text-xs bg-slate-800 hover:bg-slate-700 text-white px-3 py-1.5 rounded-lg font-bold flex items-center gap-1 transition">
+                            <span>العودة للوحة المتابعة</span>
+                            <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <!-- ثوابت التشغيل -->
+                    <div class="bg-slate-50 p-4 rounded-xl border border-slate-200/70 space-y-3">
+                        <h3 class="font-bold text-sm text-slate-700 flex items-center gap-1.5">
+                            <i data-lucide="clock" class="w-4 h-4 text-sky-600"></i> جدول العمل وضغط المحطة
+                        </h3>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">أيام العمل / أسبوع</label>
+                                <input type="number" id="cfg-days" min="1" max="7" value="4" onchange="recalculateAll()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">ساعات العمل / يوم</label>
+                                <input type="number" id="cfg-hours" min="1" max="24" value="8" onchange="recalculateAll()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">ضغط التعبئة (بار)</label>
+                                <input type="number" id="cfg-p-full" min="50" max="250" value="100" onchange="recalculateAll()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">ضغط التحويل (بار)</label>
+                                <input type="number" id="cfg-p-switch" min="0" max="100" value="30" onchange="recalculateAll()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">عدد المخارج القياسي</label>
+                                <input type="number" id="cfg-outlets" min="1" max="50" value="2" onchange="updateFlowFromOutlets()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">تدفق المخرج (لتر/دقيقة)</label>
+                                <input type="number" id="cfg-flow-per-outlet" min="1" max="100" value="4" onchange="updateFlowFromOutlets()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">الاستهلاك النظري (لتر/ساعة)</label>
+                                <input type="number" id="cfg-flow-hr" min="60" max="10000" step="10" value="480" onchange="recalculateAll()" class="w-full bg-sky-50 border border-sky-300 rounded-lg px-3 py-1.5 text-sm font-bold text-sky-900 focus:ring-2 focus:ring-sky-500 outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">إجمالي عهدة الأسطوانات</label>
+                                <input type="number" id="cfg-total-cyl" min="1" max="200" value="25" onchange="recalculateAll()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">أسطوانات فارغة في المخزن (الرصيد الحالي)</label>
+                                <input type="number" id="cfg-empty-store" min="0" max="200" value="0" onchange="recalculateAll()" class="w-full bg-amber-50 border border-amber-300 rounded-lg px-3 py-1.5 text-sm font-bold text-amber-900 focus:ring-2 focus:ring-amber-500 outline-none">
+                                <p class="text-[11px] text-slate-500 mt-1">اكتب العدد الفعلي مرة واحدة كبداية. يزيد تلقائياً مع كل تبديل ويقل عند استلام ممتلئة.</p>
+                            </div>
+                            
+                        </div>
+                    </div>
+
+                    <!-- توزيع الضفات الأربعة -->
+                    <div class="md:col-span-2 bg-slate-50 p-4 rounded-xl border border-slate-200/70">
+                        <h3 class="font-bold text-sm text-slate-700 mb-3 flex items-center gap-1.5">
+                            <i data-lucide="layers" class="w-4 h-4 text-sky-600"></i> عدد الأسطوانات في كل ضفة (الـ 4 ضفات)
+                        </h3>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <!-- ضفة 1 -->
+                            <div class="bg-white p-3 rounded-xl border border-sky-200 shadow-xs">
+                                <span class="text-xs font-bold text-sky-700 block mb-1">الأساسية - ضفة (A)</span>
+                                <div class="flex items-center gap-2">
+                                    <input type="number" id="bank-1-count" min="0" max="20" value="4" onchange="recalculateAll()" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-base font-extrabold text-center text-sky-900">
+                                    <span class="text-xs text-slate-500">أسطوانة</span>
+                                </div>
+                                <div id="bank-1-stats" class="mt-2 text-xs text-slate-600 bg-sky-50/70 p-2 rounded-lg"></div>
+                            </div>
+                            <!-- ضفة 2 -->
+                            <div class="bg-white p-3 rounded-xl border border-sky-200 shadow-xs">
+                                <span class="text-xs font-bold text-sky-700 block mb-1">الأساسية - ضفة (B)</span>
+                                <div class="flex items-center gap-2">
+                                    <input type="number" id="bank-2-count" min="0" max="20" value="3" onchange="recalculateAll()" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-base font-extrabold text-center text-sky-900">
+                                    <span class="text-xs text-slate-500">أسطوانة</span>
+                                </div>
+                                <div id="bank-2-stats" class="mt-2 text-xs text-slate-600 bg-sky-50/70 p-2 rounded-lg"></div>
+                            </div>
+                            <!-- ضفة 3 -->
+                            <div class="bg-white p-3 rounded-xl border border-amber-200 shadow-xs">
+                                <span class="text-xs font-bold text-amber-700 block mb-1">الاحتياطية - ضفة (1)</span>
+                                <div class="flex items-center gap-2">
+                                    <input type="number" id="bank-3-count" min="0" max="20" value="2" onchange="recalculateAll()" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-base font-extrabold text-center text-amber-900">
+                                    <span class="text-xs text-slate-500">أسطوانة</span>
+                                </div>
+                                <div id="bank-3-stats" class="mt-2 text-xs text-slate-600 bg-amber-50/70 p-2 rounded-lg"></div>
+                            </div>
+                            <!-- ضفة 4 -->
+                            <div class="bg-white p-3 rounded-xl border border-amber-200 shadow-xs">
+                                <span class="text-xs font-bold text-amber-700 block mb-1">الاحتياطية - ضفة (2)</span>
+                                <div class="flex items-center gap-2">
+                                    <input type="number" id="bank-4-count" min="0" max="20" value="2" onchange="recalculateAll()" class="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-base font-extrabold text-center text-amber-900">
+                                    <span class="text-xs text-slate-500">أسطوانة</span>
+                                </div>
+                                <div id="bank-4-stats" class="mt-2 text-xs text-slate-600 bg-amber-50/70 p-2 rounded-lg"></div>
+                            </div>
+                        </div>
+
+                        <!-- ملخص الكفاية النظري -->
+                        <div class="mt-3 pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs md:text-sm">
+                            <div>
+                                <span class="text-slate-500">المركب بالمحطتين:</span>
+                                <strong id="summary-mounted" class="text-slate-800">11 أسطوانة</strong>
+                                <span class="mx-2 text-slate-300">|</span>
+                                <span class="text-slate-500">بالمخزن:</span>
+                                <strong id="summary-store" class="text-emerald-700">14 أسطوانة</strong>
+                                <span class="text-slate-500">(ممتلئة <strong id="summary-store-full" class="text-emerald-700">14</strong> / فارغة <strong id="summary-store-empty" class="text-amber-700">0</strong>)</span>
+                            </div>
+                            <div>
+                                <span class="text-slate-500">الاستهلاك النظري الأسبوعي:</span>
+                                <strong id="summary-weekly-theo" class="text-sky-700">5.49 أسطوانة (15,360 لتر)</strong>
+                                <span class="mx-2 text-slate-300">|</span>
+                                <span class="text-slate-500">كفاية العهدة:</span>
+                                <strong id="summary-total-weeks" class="text-indigo-700">4.56 أسبوع</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- تسليم المورد (تبديل في الموقع) -->
+                    <div class="md:col-span-3 bg-emerald-50/60 p-4 rounded-xl border border-emerald-200">
+                        <h3 class="font-bold text-sm text-emerald-900 mb-1 flex items-center gap-1.5">
+                            <i data-lucide="truck" class="w-4 h-4 text-emerald-600"></i> تسجيل تسليم المورد (تبديل الفارغ بممتلئ في الموقع)
+                        </h3>
+                        <p class="text-[11px] text-slate-600 mb-3">سجّل ما استلمته فعلياً، ثم عدد الأسطوانات الجديدة التي ركّبتها على كل ضفة. العدد الكلي لا يتغير، وتتحدّث الفارغة والممتلئة تلقائياً.</p>
+                        <div class="grid grid-cols-2 md:grid-cols-6 gap-3 items-end">
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">التاريخ</label>
+                                <input type="date" id="sup-date" oninput="updateSupplierPreview()" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-bold text-slate-800">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">ممتلئة مستلمة فعلياً</label>
+                                <input type="number" id="sup-received" min="0" max="200" value="0" oninput="updateSupplierPreview()" class="w-full bg-white border border-emerald-300 rounded-lg px-2 py-1.5 text-sm font-extrabold text-emerald-900 text-center">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">رُكّب على A</label>
+                                <input type="number" id="sup-b1" min="0" max="20" value="0" oninput="updateSupplierPreview()" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-sm font-extrabold text-center">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">رُكّب على B</label>
+                                <input type="number" id="sup-b2" min="0" max="20" value="0" oninput="updateSupplierPreview()" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-sm font-extrabold text-center">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">رُكّب على احتياطي 1</label>
+                                <input type="number" id="sup-b3" min="0" max="20" value="0" oninput="updateSupplierPreview()" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-sm font-extrabold text-center">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">رُكّب على احتياطي 2</label>
+                                <input type="number" id="sup-b4" min="0" max="20" value="0" oninput="updateSupplierPreview()" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-sm font-extrabold text-center">
+                            </div>
+                        </div>
+                        <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+                            <div id="sup-preview" class="text-xs md:text-sm text-slate-700"></div>
+                            <button type="button" id="sup-submit" onclick="submitSupplierDelivery()" class="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white px-4 py-2 rounded-lg text-xs md:text-sm font-bold">تسجيل التسليم</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div> <!-- نهاية التبويب الثاني -->
+
+    </main>
+
+    <!-- نافذة معاينة وطباعة التقرير الشهري PDF -->
+    <div id="monthly-pdf-modal" class="no-print hidden fixed inset-0 bg-slate-900/70 backdrop-blur-xs z-50 overflow-y-auto p-4 md:p-8">
+        <div class="max-w-4xl mx-auto bg-white rounded-2xl shadow-2xl overflow-hidden">
+            <div class="bg-slate-800 text-white px-6 py-4 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="printer" class="w-5 h-5 text-emerald-400"></i>
+                    <h3 class="font-bold text-base">معاينة التقرير الشهري لاستهلاك الأكسجين (جاهز للحفظ كـ PDF)</h3>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="triggerPrintPDF()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded-lg text-sm font-bold flex items-center gap-1.5 transition">
+                        <i data-lucide="download" class="w-4 h-4"></i>
+                        <span>حفظ كـ PDF / طباعة</span>
+                    </button>
+                    <button onclick="closeMonthlyPDFModal()" class="bg-slate-700 hover:bg-slate-600 text-white p-1.5 rounded-lg">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </div>
+            <div id="monthly-pdf-preview-container" class="p-6 md:p-8 bg-white"></div>
+        </div>
+    </div>
+
+    <!-- حاوية الطباعة المخفية التي تظهر فقط عند طباعة PDF -->
+    <div id="monthly-pdf-report" class="hidden bg-white text-slate-900 p-4"></div>
+
+    <script type="module">
+        // ================== إعدادات Firebase ==================
+        // الصق هنا بيانات مشروعك: Firebase Console > Project settings > Your apps > Web app > Config
+        // طالما القيم تبدأ بـ PASTE يعمل النظام بوضع محلي (حفظ على نفس الجهاز).
+        const FIREBASE_CONFIG = {
+            apiKey: "AIzaSyB5LhvMxhkWVO_bqcauQP5h68wqvOlkDqw",
+            authDomain: "o2-reports.firebaseapp.com",
+            projectId: "o2-reports",
+            storageBucket: "o2-reports.firebasestorage.app",
+            messagingSenderId: "975527168590",
+            appId: "1:975527168590:web:7e0d651aded8f85d4d111f"
+        };
+        const STATE_DOC_PATH = ['oxygen_station', 'main_state']; // مجموعة/مستند الحالة في Firestore
+        const FB_CDN = "https://www.gstatic.com/firebasejs/11.6.1/";
+        const LS_KEY = 'o2-tracker-state-v1';
+        let fb = {};
+
+        // تاريخ اليوم بتوقيت الجهاز (toISOString يعطي توقيت UTC فيُرجع اليوم السابق بعد منتصف الليل في مصر)
+        const localDate = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        // تهريب النصوص قبل إدخالها في HTML (يمنع حقن أكواد من الحقول المشتركة)
+        const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+        // الثوابت الافتراضية للمنشأة
+        const WATER_CAPACITY = 40; // السعة المائية للأسطوانة الكبيرة 40 لتر
+        const API_KEY = ""; // قراءة العداد بالصورة (Gemini): غير مفعّلة. لا تضع المفتاح هنا مباشرة لأنه سيظهر لأي مستخدم؛ استخدم Cloud Function.
+
+        // تهيئة Firebase
+        const firebaseConfig = (FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.startsWith('PASTE')) ? FIREBASE_CONFIG : null;
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let unsubscribeSnapshot = null;
+
+        // حالة التطبيق المحفوظة سحابياً
+        let appState = {
+            config: {
+                days: 4,
+                hours: 8,
+                pFull: 100,
+                pSwitch: 30,
+                outlets: 2,
+                flowPerOutlet: 4,
+                flowHr: 480,
+                totalCyl: 25,
+                emptyStore: 0,
+                banks: [4, 3, 2, 2]
+            },
+            backupState: {
+                active: false,
+                activeBank: 'bank3'
+            },
+            dailyShifts: [],
+            dailySwaps: [],
+            readings: []
+        };
+
+        // تهيئة التطبيق عند التحميل
+        window.onload = async function() {
+            lucide.createIcons();
+            setDefaultTuesdayDate();
+            const now = new Date();
+            const todayStr = localDate(now);
+            const currentMonthStr = todayStr.slice(0, 7);
+            document.getElementById('swap-date').value = todayStr;
+            document.getElementById('shift-date').value = todayStr;
+            document.getElementById('report-month-picker').value = currentMonthStr;
+
+            // تهيئة العرض الأولي بالقيم الافتراضية لحين جلب البيانات السحابية
+            ensureInitialBaseline();
+            applyConfigToInputs();
+            recalculateAll(false);
+            renderDailyShifts();
+            renderDailySwaps();
+            renderReadingsTable();
+
+            // عرض آخر نسخة محفوظة على الجهاز فورًا (تعمل بدون إنترنت) ثم الاتصال بـ Firebase
+            loadLocalState();
+            await initFirebaseSync();
+        };
+
+        // تطبيق بيانات (سحابية أو محلية) على الواجهة
+        function applyCloudData(cloudData) {
+            appState = {
+                config: { ...appState.config, ...(cloudData.config || {}) },
+                dailyShifts: Array.isArray(cloudData.dailyShifts) ? cloudData.dailyShifts : [],
+                dailySwaps: Array.isArray(cloudData.dailySwaps) ? cloudData.dailySwaps : [],
+                readings: Array.isArray(cloudData.readings) ? cloudData.readings : []
+            };
+            ensureInitialBaseline();
+            // لا نكتب فوق حقل يكتب فيه المستخدم الآن
+            if (!(document.activeElement && document.activeElement.tagName === 'INPUT')) applyConfigToInputs();
+            recalculateAll(false);
+            renderDailyShifts();
+            renderDailySwaps();
+            renderReadingsTable();
+        }
+
+        function loadLocalState() {
+            try {
+                const raw = localStorage.getItem(LS_KEY);
+                if (raw) { applyCloudData(JSON.parse(raw)); return true; }
+            } catch (e) { console.warn("Local load failed", e); }
+            return false;
+        }
+
+        function saveLocalState() {
+            try { localStorage.setItem(LS_KEY, JSON.stringify(appState)); } catch (e) { /* التخزين المحلي غير متاح */ }
+        }
+
+        // الاتصال بقاعدة بيانات Firebase والمزامنة الفورية (تحميل مكتبات Firebase عند الحاجة فقط)
+        async function initFirebaseSync() {
+            const dot = document.getElementById('cloud-dot');
+            const label = document.getElementById('cloud-status-label');
+
+            if (!firebaseConfig) {
+                if (dot) dot.className = "w-2 h-2 rounded-full bg-amber-400";
+                if (label) label.textContent = "وضع محلي (محفوظ على هذا الجهاز فقط)";
+                return;
+            }
+
+            try {
+                const [appM, authM, fsM] = await Promise.all([
+                    import(FB_CDN + "firebase-app.js"),
+                    import(FB_CDN + "firebase-auth.js"),
+                    import(FB_CDN + "firebase-firestore.js")
+                ]);
+                fb = { doc: fsM.doc, setDoc: fsM.setDoc, onSnapshot: fsM.onSnapshot };
+                const app = appM.initializeApp(firebaseConfig);
+                auth = authM.getAuth(app);
+                try {
+                    // ذاكرة محلية تسمح بالعمل عند انقطاع الإنترنت ثم المزامنة تلقائيًا
+                    db = fsM.initializeFirestore(app, { localCache: fsM.persistentLocalCache({ tabManager: fsM.persistentMultipleTabManager() }) });
+                } catch (e) {
+                    db = fsM.getFirestore(app);
+                }
+
+                authM.onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        currentUser = user;
+                        if (dot) dot.className = "w-2 h-2 rounded-full bg-emerald-400";
+                        if (label) label.textContent = "متصل ومحفوظ سحابياً";
+                        subscribeToCloudData();
+                    }
+                });
+                await authM.signInAnonymously(auth);
+            } catch (err) {
+                console.error("Firebase init error:", err);
+                if (dot) dot.className = "w-2 h-2 rounded-full bg-rose-400";
+                if (label) label.textContent = "تعذر الاتصال بالسحابة (البيانات محفوظة محلياً)";
+            }
+        }
+
+        // الاستماع للتحديثات الفورية من Firestore
+        function subscribeToCloudData() {
+            if (!db || !currentUser) return;
+            const docRef = fb.doc(db, ...STATE_DOC_PATH);
+
+            if (unsubscribeSnapshot) unsubscribeSnapshot();
+            unsubscribeSnapshot = fb.onSnapshot(docRef, async (snap) => {
+                if (snap.exists()) {
+                    applyCloudData(snap.data());
+                    saveLocalState();
+                } else {
+                    // أول تشغيل: حفظ الحالة الحالية (الافتراضية أو المحلية) في السحابة
+                    await saveState();
+                }
+            }, (error) => {
+                console.error("Snapshot error:", error);
+                const label = document.getElementById('cloud-status-label');
+                if (label) label.textContent = "خطأ في قراءة السحابة (راجع قواعد Firestore)";
+            });
+        }
+
+        // حفظ الحالة بالكامل: نسخة محلية دائماً + Firestore عند توفره
+        async function saveState() {
+            saveLocalState();
+            if (!db || !currentUser) return;
+            const label = document.getElementById('cloud-status-label');
+            try {
+                if (label) label.textContent = "جاري الحفظ...";
+                await fb.setDoc(fb.doc(db, ...STATE_DOC_PATH), appState);
+                if (label) label.textContent = "متصل ومحفوظ سحابياً";
+            } catch (err) {
+                console.error("Save error:", err);
+                if (label) label.textContent = "خطأ في الحفظ السحابي";
+                showToast("حدث خطأ أثناء المزامنة مع السحابة.", "error");
+            }
+        }
+
+        // ضمان وجود قراءة تأسيسية أولى لحساب الفروقات الأسبوعية بدقة
+        function ensureInitialBaseline() {
+            if (!appState.readings || appState.readings.length === 0) {
+                const c = appState.config;
+                const banks = c.banks || [4, 3, 2, 2];
+                const totalLiters = banks.reduce((sum, count) => sum + (count * WATER_CAPACITY * (c.pFull - c.pSwitch)), 0);
+                const today = localDate();
+                appState.readings = [{
+                    id: Date.now(),
+                    date: today,
+                    operator: "رصيد افتتاحي",
+                    pressures: [c.pFull, c.pFull, c.pFull, c.pFull],
+                    banksCount: [...banks],
+                    availableLiters: totalLiters,
+                    replaced: 0,
+                    actualConsumedLiters: 0,
+                    actualRateHr: 0,
+                    theoWeeklyHours: c.days * c.hours,
+                    theoFlowHr: c.flowHr,
+                    isBaseline: true,
+                    auto: true
+                }];
+            }
+        }
+
+        // تعبئة حقول الإعدادات من appState.config
+        function applyConfigToInputs() {
+            const c = appState.config;
+            const setVal = (id, val) => {
+                const el = document.getElementById(id);
+                if (el) el.value = val;
+            };
+            setVal('cfg-days', c.days);
+            setVal('cfg-hours', c.hours);
+            setVal('cfg-p-full', c.pFull);
+            setVal('cfg-p-switch', c.pSwitch);
+            setVal('cfg-outlets', c.outlets);
+            setVal('cfg-flow-per-outlet', c.flowPerOutlet);
+            setVal('cfg-flow-hr', c.flowHr);
+            setVal('cfg-total-cyl', c.totalCyl);
+            setVal('cfg-empty-store', c.emptyStore ?? 0);
+
+            if (Array.isArray(c.banks)) {
+                setVal('bank-1-count', c.banks[0]);
+                setVal('bank-2-count', c.banks[1]);
+                setVal('bank-3-count', c.banks[2]);
+                setVal('bank-4-count', c.banks[3]);
+            }
+        }
+
+        // تحديث الاستهلاك النظري بالساعة عند تغيير المخارج أو التدفق
+        window.updateFlowFromOutlets = function() {
+            const outlets = parseFloat(document.getElementById('cfg-outlets')?.value) || 0;
+            const flowPerMin = parseFloat(document.getElementById('cfg-flow-per-outlet')?.value) || 0;
+            const flowHr = outlets * flowPerMin * 60;
+            const flowInput = document.getElementById('cfg-flow-hr');
+            if (flowInput) flowInput.value = flowHr;
+            recalculateAll(true);
+        };
+
+        // التبديل بين تبويب لوحة المتابعة وتبويب الإعدادات
+        window.switchMainTab = function(tabName) {
+            const mainContent = document.getElementById('tab-content-main');
+            const settingsContent = document.getElementById('tab-content-settings');
+            const mainBtn = document.getElementById('tab-btn-main');
+            const settingsBtn = document.getElementById('tab-btn-settings');
+
+            if (tabName === 'settings') {
+                mainContent.classList.add('hidden');
+                settingsContent.classList.remove('hidden');
+                settingsBtn.className = "px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 bg-sky-700 text-white shadow-xs transition whitespace-nowrap";
+                mainBtn.className = "px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 bg-slate-100 text-slate-600 hover:bg-slate-200 transition whitespace-nowrap";
+            } else {
+                settingsContent.classList.add('hidden');
+                mainContent.classList.remove('hidden');
+                mainBtn.className = "px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 bg-sky-700 text-white shadow-xs transition whitespace-nowrap";
+                settingsBtn.className = "px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 bg-slate-100 text-slate-600 hover:bg-slate-200 transition whitespace-nowrap";
+            }
+            lucide.createIcons();
+        };
+
+        // إعادة حساب كافة المؤشرات والكفاية
+        window.recalculateAll = function(shouldSave = true) {
+            const getNum = (id, fallback) => {
+                const el = document.getElementById(id);
+                if (!el) return fallback;
+                const val = parseFloat(el.value);
+                return isNaN(val) ? fallback : val;
+            };
+
+            const c = appState.config;
+            c.days = getNum('cfg-days', c.days);
+            c.hours = getNum('cfg-hours', c.hours);
+            c.pFull = getNum('cfg-p-full', c.pFull);
+            c.pSwitch = getNum('cfg-p-switch', c.pSwitch);
+            c.outlets = getNum('cfg-outlets', c.outlets);
+            c.flowPerOutlet = getNum('cfg-flow-per-outlet', c.flowPerOutlet);
+            c.flowHr = getNum('cfg-flow-hr', c.flowHr);
+            c.totalCyl = getNum('cfg-total-cyl', c.totalCyl);
+            c.emptyStore = Math.max(0, getNum('cfg-empty-store', c.emptyStore || 0));
+            c.banks = [
+                getNum('bank-1-count', c.banks[0]),
+                getNum('bank-2-count', c.banks[1]),
+                getNum('bank-3-count', c.banks[2]),
+                getNum('bank-4-count', c.banks[3])
+            ];
+
+            const usablePressure = Math.max(0, c.pFull - c.pSwitch);
+            const usableLitersPerCyl = WATER_CAPACITY * usablePressure;
+
+            // تحديث بطاقات الضفات في تبويب الإعدادات وملصقات نموذج الثلاثاء
+            c.banks.forEach((count, idx) => {
+                const liters = count * usableLitersPerCyl;
+                const hrs = c.flowHr > 0 ? liters / c.flowHr : 0;
+                const days = c.hours > 0 ? hrs / c.hours : 0;
+
+                const statsEl = document.getElementById(`bank-${idx + 1}-stats`);
+                if (statsEl) {
+                    statsEl.innerHTML = `
+                        <div>السعة الفعلية: <strong>${liters.toLocaleString()} لتر</strong></div>
+                        <div>الكفاية: <strong>${hrs.toFixed(1)} ساعة</strong> (${days.toFixed(2)} يوم)</div>
+                    `;
+                }
+                const lblEl = document.getElementById(`lbl-b${idx + 1}`);
+                if (lblEl) lblEl.textContent = count;
+            });
+
+            const mountedTotal = c.banks.reduce((a, b) => a + b, 0);
+            const storeCyl = Math.max(0, c.totalCyl - mountedTotal);
+            const weeklyHours = c.days * c.hours;
+            const weeklyTheoLiters = weeklyHours * c.flowHr;
+            const weeklyTheoCyl = usableLitersPerCyl > 0 ? weeklyTheoLiters / usableLitersPerCyl : 0;
+            const totalUsableLiters = c.totalCyl * usableLitersPerCyl;
+            const totalWeeks = weeklyTheoLiters > 0 ? totalUsableLiters / weeklyTheoLiters : 0;
+
+            const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+            setTxt('summary-mounted', `${mountedTotal} أسطوانة`);
+            setTxt('summary-store', `${storeCyl} أسطوانة`);
+            const fullStore = Math.max(0, storeCyl - c.emptyStore);
+            setTxt('summary-store-full', fullStore);
+            setTxt('summary-store-empty', c.emptyStore);
+            setTxt('dash-store-full', fullStore);
+            setTxt('dash-store-empty', c.emptyStore);
+            setTxt('summary-weekly-theo', `${weeklyTheoCyl.toFixed(2)} أسطوانة (${weeklyTheoLiters.toLocaleString()} لتر)`);
+            setTxt('summary-total-weeks', `${totalWeeks.toFixed(2)} أسبوع`);
+
+            // تحديث بطاقات الداش بورد المختصر في الصفحة الرئيسية
+            const b1Days = (c.flowHr > 0 && c.hours > 0) ? (c.banks[0] * usableLitersPerCyl) / c.flowHr / c.hours : 0;
+            const b2Days = (c.flowHr > 0 && c.hours > 0) ? (c.banks[1] * usableLitersPerCyl) / c.flowHr / c.hours : 0;
+            const b3Days = (c.flowHr > 0 && c.hours > 0) ? (c.banks[2] * usableLitersPerCyl) / c.flowHr / c.hours : 0;
+            const b4Days = (c.flowHr > 0 && c.hours > 0) ? (c.banks[3] * usableLitersPerCyl) / c.flowHr / c.hours : 0;
+
+            setTxt('dash-total-cyl', `${c.totalCyl} أسطوانة`);
+            setTxt('dash-mounted', mountedTotal);
+            setTxt('dash-store', storeCyl);
+            if (window.updateSupplierPreview) window.updateSupplierPreview();
+            setTxt('dash-primary-days', `${(b1Days + b2Days).toFixed(1)} يوم`);
+            setTxt('dash-b1-days', b1Days.toFixed(1));
+            setTxt('dash-b2-days', b2Days.toFixed(1));
+            setTxt('dash-weekly-cyl', weeklyTheoCyl.toFixed(2));
+            setTxt('dash-total-weeks', `${totalWeeks.toFixed(2)} أسبوع`);
+            setTxt('dash-backup-days', `${(b3Days + b4Days).toFixed(1)} يوم`);
+
+            if (shouldSave) saveState();
+            renderReadingsTable();
+        };
+
+        // تعديل رصيد الفارغ في المخزن (يزيد مع كل تبديل، ويقل عند الاستلام أو حذف حركة تبديل)
+        function adjustEmpty(delta) {
+            const c = appState.config;
+            c.emptyStore = Math.max(0, (c.emptyStore || 0) + delta);
+            const el = document.getElementById('cfg-empty-store');
+            if (el) el.value = c.emptyStore;
+        }
+
+        // استلام أسطوانات ممتلئة من المورد مقابل الفارغ
+        window.receiveFilledCylinders = async function() {
+            const n = parseInt(document.getElementById('refill-count').value) || 0;
+            if (n <= 0) { showToast("اكتب عدد الأسطوانات المستلمة.", "error"); return; }
+            const had = appState.config.emptyStore || 0;
+            if (n > had) showToast(`المستلم (${n}) أكبر من الفارغ المسجل (${had}). تحقق من الرصيد.`, "info");
+            adjustEmpty(-n);
+            document.getElementById('refill-count').value = '';
+            recalculateAll(false);
+            await saveState();
+            showToast(`تم تسجيل استلام ${n} أسطوانة ممتلئة. الفارغ الآن ${appState.config.emptyStore}.`, "success");
+        };
+
+
+        // ===== نموذج تسليم المورد: استلام ممتلئة + تركيبها على الضفات في خطوة واحدة =====
+        function supplierState() {
+            const c = appState.config;
+            const mounted = (c.banks || []).reduce((a, b) => a + (Number(b) || 0), 0);
+            const store = Math.max(0, (c.totalCyl || 0) - mounted);
+            const empty = c.emptyStore || 0;
+            return { c, mounted, store, empty, full: Math.max(0, store - empty) };
+        }
+        function readSupplierInputs() {
+            const num = (id) => Math.max(0, parseInt(document.getElementById(id)?.value) || 0);
+            return { N: num('sup-received'), inst: [num('sup-b1'), num('sup-b2'), num('sup-b3'), num('sup-b4')] };
+        }
+        function supplierCheck() {
+            const st = supplierState();
+            const { N, inst } = readSupplierInputs();
+            const M = inst.reduce((a, b) => a + b, 0);
+            const empAfter = st.empty + M - N;
+            const fullAfter = st.full - M + N;
+            let err = '';
+            if (N === 0 && M === 0) err = 'اكتب عدد المستلم أو المركّب.';
+            else if (empAfter < 0) err = `المستلم (${N}) أكبر من الفارغ المتاح (${st.empty + M}). راجع الأعداد.`;
+            else if (fullAfter < 0) err = `المركّب (${M}) أكبر من الممتلئ المتاح (${st.full + N}).`;
+            else {
+                const names = ['A', 'B', 'احتياطي 1', 'احتياطي 2'];
+                const over = inst.findIndex((v, i) => v > (Number(st.c.banks[i]) || 0));
+                if (over >= 0) err = `المركّب على ${names[over]} أكبر من عدد أسطوانات الضفة.`;
+            }
+            return { st, N, inst, M, empAfter, fullAfter, err };
+        }
+        window.updateSupplierPreview = function() {
+            const box = document.getElementById('sup-preview');
+            if (!box) return;
+            const dt = document.getElementById('sup-date');
+            if (dt && !dt.value) dt.value = localDate();
+            const r = supplierCheck();
+            const btn = document.getElementById('sup-submit');
+            const idle = (r.N === 0 && r.M === 0);
+            if (btn) btn.disabled = !!r.err;
+            if (r.err && !idle) {
+                box.innerHTML = `<span class="text-rose-700 font-bold">${esc(r.err)}</span>`;
+                return;
+            }
+            box.innerHTML = `الآن: فارغة <b>${r.st.empty}</b> · ممتلئة <b>${r.st.full}</b> · مركّبة <b>${r.st.mounted}</b>` +
+                (idle ? '' : ` &larr; بعد التسجيل: فارغة <b class="text-amber-700">${r.empAfter}</b> · ممتلئة <b class="text-emerald-700">${r.fullAfter}</b> · مركّبة <b>${r.st.mounted}</b> (الإجمالي ${r.st.c.totalCyl})`);
+        };
+        window.submitSupplierDelivery = async function() {
+            const r = supplierCheck();
+            if (r.err) { showToast(r.err, 'error'); return; }
+            const date = document.getElementById('sup-date').value || localDate();
+            const bankNames = ["الأساسية - ضفة (A)", "الأساسية - ضفة (B)", "الاحتياطية - ضفة (1)", "الاحتياطية - ضفة (2)"];
+            const base = Date.now();
+            r.inst.forEach((cnt, i) => {
+                if (cnt > 0) {
+                    appState.dailySwaps.push({ id: base + i, date, bank: bankNames[i], count: cnt, operator: "تسليم المورد", settled: false });
+                    adjustEmpty(cnt);
+                }
+            });
+            if (r.N > 0) adjustEmpty(-r.N);
+            ['sup-received', 'sup-b1', 'sup-b2', 'sup-b3', 'sup-b4'].forEach(id => { document.getElementById(id).value = 0; });
+            recalculateAll(false);
+            await saveState();
+            renderDailySwaps();
+            const f = supplierState();
+            showToast(`تم تسجيل التسليم. فارغة ${f.empty} · ممتلئة ${f.full} · مركّبة ${f.mounted}.`, 'success');
+        };
+
+        // ضبط تاريخ أقرب يوم ثلاثاء تلقائياً
+        function setDefaultTuesdayDate() {
+            const today = new Date();
+            const day = today.getDay(); // 2 = الثلاثاء
+            const diff = (day >= 2) ? (day - 2) : (day + 5);
+            const tuesday = new Date(today);
+            tuesday.setDate(today.getDate() - diff);
+            const dateInput = document.getElementById('reading-date');
+            if (dateInput) dateInput.value = localDate(tuesday);
+        }
+
+        // نسخ آخر قراءة نهاية عمل إلى خانات قبل العمل
+        window.copyLastAfterToBefore = function() {
+            if (!appState.dailyShifts || appState.dailyShifts.length === 0) {
+                showToast("لا توجد قراءات يومية سابقة لنسخها.", "info");
+                return;
+            }
+            const last = appState.dailyShifts[appState.dailyShifts.length - 1];
+            if (last && Array.isArray(last.postPressures)) {
+                document.getElementById('pre-b1').value = last.postPressures[0];
+                document.getElementById('pre-b2').value = last.postPressures[1];
+                document.getElementById('pre-b3').value = last.postPressures[2];
+                document.getElementById('pre-b4').value = last.postPressures[3];
+                showToast("تم نسخ قراءات نهاية آخر وردية بنجاح.", "success");
+            }
+        };
+
+        // حفظ قراءة التشغيل اليومية (قبل وبعد العمل + عدد المخارج)
+        window.saveDailyShiftReading = async function() {
+            const date = document.getElementById('shift-date').value;
+            const outletsUsed = parseFloat(document.getElementById('shift-outlets').value) || 0;
+            const hoursWorked = parseFloat(document.getElementById('shift-hours').value) || 0;
+            const replaced = parseInt(document.getElementById('shift-replaced').value) || 0;
+
+            const pre = [
+                parseFloat(document.getElementById('pre-b1').value) || 0,
+                parseFloat(document.getElementById('pre-b2').value) || 0,
+                parseFloat(document.getElementById('pre-b3').value) || 0,
+                parseFloat(document.getElementById('pre-b4').value) || 0
+            ];
+            const post = [
+                parseFloat(document.getElementById('post-b1').value) || 0,
+                parseFloat(document.getElementById('post-b2').value) || 0,
+                parseFloat(document.getElementById('post-b3').value) || 0,
+                parseFloat(document.getElementById('post-b4').value) || 0
+            ];
+
+            if (!date) {
+                showToast("يرجى تحديد تاريخ يوم العمل.", "error");
+                return;
+            }
+
+            const c = appState.config;
+            const usableP = (p) => Math.max(0, p - c.pSwitch);
+            const preLiters = pre.reduce((sum, p, i) => sum + (usableP(p) * WATER_CAPACITY * c.banks[i]), 0);
+            const postLiters = post.reduce((sum, p, i) => sum + (usableP(p) * WATER_CAPACITY * c.banks[i]), 0);
+
+            const usablePerCyl = WATER_CAPACITY * Math.max(0, c.pFull - c.pSwitch);
+            const actualConsumed = Math.max(0, (preLiters + (replaced * usablePerCyl)) - postLiters);
+            const theoConsumed = outletsUsed * c.flowPerOutlet * 60 * hoursWorked;
+
+            const shiftId = Date.now();
+            appState.dailyShifts.push({
+                id: shiftId,
+                swapId: replaced > 0 ? shiftId + 1 : null,
+                date,
+                outletsUsed,
+                hoursWorked,
+                replaced,
+                prePressures: pre,
+                postPressures: post,
+                preLiters,
+                postLiters,
+                actualConsumed,
+                theoConsumed
+            });
+
+            // إذا تم تسجيل أسطوانات مبدلة أثناء اليوم، تُضاف تلقائياً لسجل التبديل الأسبوعي
+            if (replaced > 0) {
+                adjustEmpty(replaced);
+                recalculateAll(false);
+                appState.dailySwaps.push({
+                    id: shiftId + 1,
+                    date,
+                    bank: "تبديل أثناء التشغيل اليومي",
+                    count: replaced,
+                    operator: "مسجل بالوردية",
+                    settled: false
+                });
+            }
+
+            await saveState();
+            renderDailyShifts();
+            renderDailySwaps();
+
+            // تفريغ حقول بعد العمل
+            ['post-b1', 'post-b2', 'post-b3', 'post-b4'].forEach(id => document.getElementById(id).value = '');
+            document.getElementById('shift-replaced').value = 0;
+            showToast("تم حفظ قراءة التشغيل اليومية ومزامنتها سحابياً.", "success");
+        };
+
+        // عرض جدول القراءات اليومية
+        // سطر صغير يعرض قراءات العدادات المسجلة (A · B · احتياطي 1 · احتياطي 2) بالبار
+        function readingsLine(arr) {
+            if (!Array.isArray(arr) || arr.length < 4) return '';
+            const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : '-');
+            return `<div class="text-[11px] text-slate-500 font-normal mt-0.5 leading-tight" dir="rtl">A: <b>${n(arr[0])}</b> · B: <b>${n(arr[1])}</b> · ح1: <b>${n(arr[2])}</b> · ح2: <b>${n(arr[3])}</b></div>`;
+        }
+
+        function renderDailyShifts() {
+            const tbody = document.getElementById('daily-shifts-tbody');
+            if (!tbody) return;
+            const daysAr = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+
+            if (!appState.dailyShifts || appState.dailyShifts.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="8" class="p-4 text-center text-slate-400">لا توجد قراءات يومية مسجلة بعد.</td></tr>`;
+                return;
+            }
+
+            const sorted = [...appState.dailyShifts].sort((a, b) => b.date.localeCompare(a.date));
+            tbody.innerHTML = sorted.map(s => {
+                const dObj = new Date(s.date + "T00:00:00");
+                const dayName = !isNaN(dObj) ? daysAr[dObj.getDay()] : "";
+                const backupTag = s.backupUsed ? `<span class="mr-1 bg-rose-100 text-rose-800 px-1.5 py-0.5 rounded text-[10px] font-bold">Backup</span>` : "";
+                return `
+                    <tr class="hover:bg-slate-50">
+                        <td class="p-2.5 font-bold text-slate-700">${dayName} <span class="text-slate-500 font-normal">${s.date}</span>${backupTag}</td>
+                        <td class="p-2.5 font-bold text-teal-800">${s.outletsUsed} مخرج (${s.hoursWorked} س)</td>
+                        <td class="p-2.5">${Math.round(s.preLiters).toLocaleString()} لتر${readingsLine(s.prePressures)}</td>
+                        <td class="p-2.5">${Math.round(s.postLiters).toLocaleString()} لتر${readingsLine(s.postPressures)}</td>
+                        <td class="p-2.5 font-bold text-amber-700">${s.replaced}</td>
+                        <td class="p-2.5 bg-teal-50/60 font-extrabold text-teal-900">${Math.round(s.actualConsumed).toLocaleString()} لتر</td>
+                        <td class="p-2.5 text-slate-600">${Math.round(s.theoConsumed).toLocaleString()} لتر</td>
+                        <td class="p-2.5">
+                            <button onclick="deleteDailyShift(${s.id})" class="text-rose-500 hover:text-rose-700 p-1" title="حذف">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        window.deleteDailyShift = async function(id) {
+            const removed = appState.dailyShifts.find(s => s.id === id);
+            if (removed && removed.swapId) {
+                // حذف حركة التبديل التي أنشأتها الوردية تلقائياً (ما لم تُرحَّل للأرشيف)
+                const linked = appState.dailySwaps.find(x => x.id === removed.swapId && !x.settled);
+                if (linked) { adjustEmpty(-(parseInt(linked.count) || 0)); recalculateAll(false); }
+                appState.dailySwaps = appState.dailySwaps.filter(x => !(x.id === removed.swapId && !x.settled));
+            }
+            appState.dailyShifts = appState.dailyShifts.filter(s => s.id !== id);
+            renderDailySwaps();
+            await saveState();
+            renderDailyShifts();
+            showToast("تم حذف القراءة اليومية.", "info");
+        };
+
+        // إضافة حركة تبديل أسطوانات يومية
+        window.addDailySwap = async function() {
+            const date = document.getElementById('swap-date').value;
+            const count = parseInt(document.getElementById('swap-count').value) || 0;
+            const bank = document.getElementById('swap-bank').value;
+            const operator = document.getElementById('swap-operator').value.trim() || "غير محدد";
+
+            if (!date || count <= 0) {
+                showToast("يرجى إدخال التاريخ وعدد الأسطوانات المبدلة بشكل صحيح.", "error");
+                return;
+            }
+
+            {
+                const c0 = appState.config;
+                const fullNow = Math.max(0, (c0.totalCyl - c0.banks.reduce((a, b) => a + b, 0)) - (c0.emptyStore || 0));
+                if (count > fullNow) showToast(`تنبيه: الممتلئ في المخزن ${fullNow} فقط وأنت تسجل تبديل ${count}.`, "info");
+            }
+            appState.dailySwaps.push({
+                id: Date.now(),
+                date,
+                bank,
+                count,
+                operator,
+                settled: false
+            });
+            adjustEmpty(count);
+            recalculateAll(false);
+
+            await saveState();
+            renderDailySwaps();
+            showToast(`تم تسجيل تبديل ${count} أسطوانة في ${bank}.`, "success");
+        };
+
+        // عرض جدول التبديل اليومي وتحديث إجمالي الأسبوع الجاري
+        function renderDailySwaps() {
+            const tbody = document.getElementById('daily-swaps-tbody');
+            const daysAr = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+
+            const unsettledTotal = (appState.dailySwaps || [])
+                .filter(item => !item.settled)
+                .reduce((sum, item) => sum + (parseInt(item.count) || 0), 0);
+
+            const sumBadge = document.getElementById('daily-replaced-sum-badge');
+            if (sumBadge) sumBadge.textContent = unsettledTotal;
+
+            const dashSwaps = document.getElementById('dash-unsettled-swaps');
+            if (dashSwaps) dashSwaps.textContent = unsettledTotal;
+
+            const replacedInput = document.getElementById('replaced-cylinders');
+            if (replacedInput && document.activeElement !== replacedInput) replacedInput.value = unsettledTotal;
+
+            if (!tbody) return;
+            if (!appState.dailySwaps || appState.dailySwaps.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-slate-400">لا توجد حركات تبديل مسجلة حتى الآن.</td></tr>`;
+                lucide.createIcons();
+                return;
+            }
+
+            const sorted = [...appState.dailySwaps].sort((a, b) => b.date.localeCompare(a.date));
+            tbody.innerHTML = sorted.map(sw => {
+                const dObj = new Date(sw.date + "T00:00:00");
+                const dayName = !isNaN(dObj) ? daysAr[dObj.getDay()] : "";
+                const statusBadge = sw.settled
+                    ? `<span class="bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full text-[10px] font-bold">مُرحّل للأرشيف</span>`
+                    : `<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full text-[10px] font-bold">قيد الأسبوع الجاري</span>`;
+                return `
+                    <tr class="hover:bg-slate-50">
+                        <td class="p-2.5 font-semibold">${dayName} (${sw.date})</td>
+                        <td class="p-2.5">${esc(sw.bank)}</td>
+                        <td class="p-2.5 font-extrabold text-amber-800">${sw.count}</td>
+                        <td class="p-2.5 text-slate-600">${esc(sw.operator)}</td>
+                        <td class="p-2.5">${statusBadge}</td>
+                        <td class="p-2.5">
+                            <button onclick="deleteDailySwap(${sw.id})" class="text-rose-500 hover:text-rose-700 p-1" title="حذف">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        window.deleteDailySwap = async function(id) {
+            const gone = appState.dailySwaps.find(s => s.id === id);
+            if (gone) { adjustEmpty(-(parseInt(gone.count) || 0)); recalculateAll(false); }
+            appState.dailySwaps = appState.dailySwaps.filter(s => s.id !== id);
+            await saveState();
+            renderDailySwaps();
+            showToast("تم حذف حركة التبديل.", "info");
+        };
+
+        // قراءة عداد الضغط من الصورة باستخدام Gemini Vision API
+        window.handleGaugeImage = async function(event, bankIndex) {
+            const file = event.target.files[0];
+            if (!file) return;
+            if (!API_KEY) {
+                showToast("قراءة العداد بالصورة غير مفعّلة (لا يوجد مفتاح Gemini). أدخل القيمة يدوياً.", "info");
+                event.target.value = "";
+                return;
+            }
+
+            const bankNames = ["الأساسية - ضفة A", "الأساسية - ضفة B", "الاحتياطية - ضفة 1", "الاحتياطية - ضفة 2"];
+            document.getElementById('ai-target-badge').textContent = bankNames[bankIndex - 1];
+            document.getElementById('ai-status-text').innerHTML = `<span class="loader align-middle ml-1"></span> جاري تحليل صورة العداد...`;
+
+            const reader = new FileReader();
+            reader.onload = async function(e) {
+                const dataUrl = e.target.result;
+                const base64Data = dataUrl.split(',')[1];
+                const mimeType = file.type || "image/jpeg";
+
+                document.getElementById('image-preview-box').innerHTML = `
+                    <img src="${dataUrl}" class="w-full h-full object-contain" alt="صورة العداد">
+                `;
+
+                try {
+                    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${API_KEY}`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            contents: [{
+                                parts: [
+                                    { text: "Read the pressure gauge needle value in BAR (bar) from this medical oxygen manifold gauge image. Return ONLY a valid JSON object like {\"bar\": 85, \"confidence\": \"high\"} with no markdown formatting." },
+                                    { inlineData: { mimeType: mimeType, data: base64Data } }
+                                ]
+                            }]
+                        })
+                    });
+
+                    if (!response.ok) throw new Error("فشل الاتصال بخدمة تحليل الصور");
+                    const result = await response.json();
+                    const rawText = result.candidates?.[0]?.content?.parts?.[0]?.text || "";
+                    const cleaned = rawText.replace(/```json|```/g, "").trim();
+                    const parsed = JSON.parse(cleaned);
+
+                    if (parsed && typeof parsed.bar === "number") {
+                        const roundedBar = Math.round(parsed.bar);
+                        document.getElementById(`p-bank-${bankIndex}`).value = roundedBar;
+                        document.getElementById('ai-status-text').innerHTML = `<span class="text-emerald-400 font-bold">تمت القراءة بنجاح: ${roundedBar} بار</span>`;
+                        showToast(`تم استخراج قراءة ${bankNames[bankIndex - 1]}: ${roundedBar} بار`, "success");
+                    } else {
+                        throw new Error("تعذر تحديد رقم الضغط بدقة");
+                    }
+                } catch (err) {
+                    console.error("AI Vision Error:", err);
+                    document.getElementById('ai-status-text').innerHTML = `<span class="text-amber-400">تعذرت القراءة التلقائية، يرجى إدخال الرقم يدوياً</span>`;
+                    showToast("لم نتمكن من قراءة العداد تلقائياً من الصورة، يرجى كتابة القيمة يدوياً.", "error");
+                }
+            };
+            reader.readAsDataURL(file);
+        };
+
+        // حفظ قراءة يوم الثلاثاء وحساب الاستهلاك الفعلي الأسبوعي
+        window.saveTuesdayReading = async function() {
+            const date = document.getElementById('reading-date').value;
+            const replaced = parseInt(document.getElementById('replaced-cylinders').value) || 0;
+            const operator = document.getElementById('operator-name').value.trim() || "غير محدد";
+
+            const p1 = parseFloat(document.getElementById('p-bank-1').value);
+            const p2 = parseFloat(document.getElementById('p-bank-2').value);
+            const p3 = parseFloat(document.getElementById('p-bank-3').value);
+            const p4 = parseFloat(document.getElementById('p-bank-4').value);
+
+            if (!date || isNaN(p1) || isNaN(p2) || isNaN(p3) || isNaN(p4)) {
+                showToast("يرجى إدخال التاريخ وقراءات الضغط للضفات الأربعة كاملة.", "error");
+                return;
+            }
+
+            const c = appState.config;
+            const pressures = [p1, p2, p3, p4];
+            const usableP = (p) => Math.max(0, p - c.pSwitch);
+            const availableLiters = pressures.reduce((sum, p, idx) => sum + (usableP(p) * WATER_CAPACITY * c.banks[idx]), 0);
+
+            // أول قراءة حقيقية تحل محل الرصيد الافتتاحي التلقائي (يفترض امتلاء كل الأسطوانات عند ضغط التعبئة) وتصبح نقطة البداية
+            const isStart = appState.readings.length === 1 && (appState.readings[0].auto === true || appState.readings[0].operator === "رصيد افتتاحي");
+            if (isStart) appState.readings = [];
+            const prevReading = appState.readings.length > 0 ? appState.readings[appState.readings.length - 1] : null;
+            const usablePerCyl = WATER_CAPACITY * Math.max(0, c.pFull - c.pSwitch);
+            const addedLiters = replaced * usablePerCyl;
+
+            let actualConsumedLiters = 0;
+            if (prevReading) {
+                actualConsumedLiters = Math.max(0, (prevReading.availableLiters + addedLiters) - availableLiters);
+            }
+
+            // الاستهلاك النظري للأسبوع: من الورديات اليومية المسجلة بين القراءتين (أيام وساعات ومخارج فعلية)،
+            // وإن لم تُسجَّل ورديات يُستخدم الجدول الثابت من الإعدادات
+            const weekShifts = prevReading
+                ? (appState.dailyShifts || []).filter(sh => sh.date > prevReading.date && sh.date <= date)
+                : [];
+            let theoWeeklyHours, theoWeeklyLiters, workDays, theoSource;
+            if (weekShifts.length > 0) {
+                theoWeeklyHours = weekShifts.reduce((a, sh) => a + (Number(sh.hoursWorked) || 0), 0);
+                theoWeeklyLiters = weekShifts.reduce((a, sh) => a + (Number(sh.theoConsumed) || 0), 0);
+                workDays = new Set(weekShifts.map(sh => sh.date)).size;
+                theoSource = 'shifts';
+            } else {
+                theoWeeklyHours = c.days * c.hours;
+                theoWeeklyLiters = theoWeeklyHours * c.flowHr;
+                workDays = c.days;
+                theoSource = 'config';
+            }
+            const actualRateHr = theoWeeklyHours > 0 ? actualConsumedLiters / theoWeeklyHours : 0;
+
+            appState.readings.push({
+                id: Date.now(),
+                date,
+                operator,
+                pressures,
+                banksCount: [...c.banks],
+                availableLiters,
+                replaced,
+                actualConsumedLiters,
+                actualRateHr,
+                theoWeeklyHours,
+                theoWeeklyLiters,
+                workDays,
+                theoSource,
+                theoFlowHr: theoWeeklyHours > 0 ? theoWeeklyLiters / theoWeeklyHours : c.flowHr,
+                isBaseline: isStart
+            });
+
+            // ترحيل التبديلات اليومية غير المرحلة إلى الأرشيف
+            appState.dailySwaps.forEach(sw => {
+                if (!sw.settled) sw.settled = true;
+            });
+
+            await saveState();
+            renderDailySwaps();
+            renderReadingsTable();
+
+            // تفريغ حقول الضغط
+            ['p-bank-1', 'p-bank-2', 'p-bank-3', 'p-bank-4'].forEach(id => document.getElementById(id).value = '');
+            showToast(isStart ? "تم تسجيل قراءة البداية. سيبدأ حساب الاستهلاك من القراءة القادمة." : "تم حفظ قراءة الثلاثاء وحساب الاستهلاك الفعلي بنجاح.", "success");
+        };
+
+        // عرض جدول قراءات الثلاثاء ومقارنة الاستهلاك الفعلي بالنظري
+        function renderReadingsTable() {
+            const tbody = document.getElementById('readings-table-body');
+            if (!tbody) return;
+
+            if (!appState.readings || appState.readings.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="11" class="p-4 text-center text-slate-400">لا توجد قراءات مسجلة.</td></tr>`;
+                return;
+            }
+
+            // حساب متوسط الاستهلاك الفعلي للقراءات غير التأسيسية
+            const operationalReadings = appState.readings.filter(r => !r.isBaseline);
+            const avgBadge = document.getElementById('avg-actual-badge');
+            if (avgBadge) {
+                if (operationalReadings.length > 0) {
+                    const avgLiters = operationalReadings.reduce((s, r) => s + r.actualConsumedLiters, 0) / operationalReadings.length;
+                    avgBadge.textContent = `متوسط الاستهلاك الفعلي: ${Math.round(avgLiters).toLocaleString()} لتر/أسبوع`;
+                } else {
+                    avgBadge.textContent = `متوسط الاستهلاك الفعلي: -- لتر/أسبوع`;
+                }
+            }
+
+            const reversed = [...appState.readings].reverse();
+            tbody.innerHTML = reversed.map(r => {
+                const theoWeeklyLiters = (r.theoWeeklyLiters != null) ? r.theoWeeklyLiters : (r.theoWeeklyHours || 32) * (r.theoFlowHr || 480);
+                let compHtml = `<span class="text-slate-400 text-xs">رصيد افتتاحي</span>`;
+                if (!r.isBaseline && theoWeeklyLiters > 0) {
+                    const ratio = (r.actualConsumedLiters / theoWeeklyLiters) * 100;
+                    const badgeColor = ratio > 110 ? "bg-rose-100 text-rose-800" : (ratio < 85 ? "bg-emerald-100 text-emerald-800" : "bg-sky-100 text-sky-800");
+                    const srcTxt = r.theoSource === 'shifts' ? `من الورديات: ${r.workDays} أيام · ${r.theoWeeklyHours} ساعة` : 'حسب الجدول في الإعدادات';
+                    compHtml = `<span class="${badgeColor} px-2 py-0.5 rounded-full text-xs font-bold">${ratio.toFixed(0)}% من النظري</span><div class="text-[10px] text-slate-500 mt-0.5">${srcTxt}</div>`;
+                }
+
+                return `
+                    <tr class="hover:bg-slate-50">
+                        <td class="p-3 font-bold text-slate-800">${r.date}<div class="text-[11px] font-normal text-slate-500">${esc(r.operator)}</div></td>
+                        <td class="p-3 text-xs">${r.pressures[0]} بار × ${r.banksCount[0]}</td>
+                        <td class="p-3 text-xs">${r.pressures[1]} بار × ${r.banksCount[1]}</td>
+                        <td class="p-3 text-xs">${r.pressures[2]} بار × ${r.banksCount[2]}</td>
+                        <td class="p-3 text-xs">${r.pressures[3]} بار × ${r.banksCount[3]}</td>
+                        <td class="p-3 font-semibold">${Math.round(r.availableLiters).toLocaleString()} لتر</td>
+                        <td class="p-3 font-bold text-amber-800">${r.replaced}</td>
+                        <td class="p-3 bg-sky-50/60 font-extrabold text-sky-900">${r.isBaseline ? '-' : Math.round(r.actualConsumedLiters).toLocaleString() + ' لتر'}</td>
+                        <td class="p-3 bg-emerald-50/60 font-extrabold text-emerald-900">${r.isBaseline ? '-' : r.actualRateHr.toFixed(1) + ' لتر/س'}</td>
+                        <td class="p-3">${compHtml}</td>
+                        <td class="p-3">
+                            <button onclick="deleteTuesdayReading(${r.id})" class="text-rose-500 hover:text-rose-700 p-1" title="حذف">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        window.deleteTuesdayReading = async function(id) {
+            appState.readings = appState.readings.filter(r => r.id !== id);
+            ensureInitialBaseline();
+            await saveState();
+            renderReadingsTable();
+            showToast("تم حذف القراءة الأسبوعية.", "info");
+        };
+
+        // إنشاء ومعاينة التقرير الشهري PDF
+        window.openMonthlyPDFReport = function() {
+            const monthVal = document.getElementById('report-month-picker').value;
+            if (!monthVal) {
+                showToast("يرجى اختيار الشهر أولاً.", "error");
+                return;
+            }
+
+            const monthReadings = appState.readings.filter(r => r.date && r.date.startsWith(monthVal) && !r.isBaseline);
+            const monthShifts = appState.dailyShifts.filter(s => s.date && s.date.startsWith(monthVal));
+
+            const totalWeeklyLiters = monthReadings.reduce((s, r) => s + r.actualConsumedLiters, 0);
+            const totalReplacedCyl = monthReadings.reduce((s, r) => s + (r.replaced || 0), 0);
+            const avgHourlyRate = monthReadings.length > 0
+                ? (monthReadings.reduce((s, r) => s + r.actualRateHr, 0) / monthReadings.length)
+                : 0;
+
+            const reportHtml = `
+                <div class="space-y-6 text-right" dir="rtl">
+                    <div class="border-b-2 border-slate-800 pb-4 flex items-center justify-between">
+                        <div>
+                            <h1 class="text-2xl font-extrabold text-slate-900">التقرير الشهري لاستهلاك الغازات الطبية (O₂)</h1>
+                            <p class="text-sm text-slate-600 mt-1">عن شهر: <strong>${monthVal}</strong> | تاريخ الإصدار: ${localDate()}</p>
+                        </div>
+                        <div class="text-left text-xs text-slate-600">
+                            <div>العهدة الكلية: <strong>${appState.config.totalCyl} أسطوانة</strong></div>
+                            <div>ضغط التعبئة / التحويل: <strong>${appState.config.pFull} / ${appState.config.pSwitch} بار</strong></div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-4">
+                        <div class="border border-slate-300 rounded-xl p-3 bg-slate-50">
+                            <span class="text-xs text-slate-500 block">إجمالي الاستهلاك الشهري الفعلي</span>
+                            <strong class="text-lg font-extrabold text-slate-900">${Math.round(totalWeeklyLiters).toLocaleString()} لتر</strong>
+                        </div>
+                        <div class="border border-slate-300 rounded-xl p-3 bg-slate-50">
+                            <span class="text-xs text-slate-500 block">إجمالي الأسطوانات المستبدلة</span>
+                            <strong class="text-lg font-extrabold text-slate-900">${totalReplacedCyl} أسطوانة</strong>
+                        </div>
+                        <div class="border border-slate-300 rounded-xl p-3 bg-slate-50">
+                            <span class="text-xs text-slate-500 block">متوسط معدل التدفق الفعلي</span>
+                            <strong class="text-lg font-extrabold text-slate-900">${avgHourlyRate.toFixed(1)} لتر/ساعة</strong>
+                        </div>
+                    </div>
+
+                    <div>
+                        <h3 class="font-bold text-sm text-slate-800 mb-2 border-b border-slate-200 pb-1">أولاً: سجل قراءات الجرد الأسبوعي (كل يوم ثلاثاء)</h3>
+                        <table class="w-full text-right border-collapse border border-slate-300 text-xs">
+                            <thead class="bg-slate-100">
+                                <tr>
+                                    <th class="border border-slate-300 p-2">التاريخ</th>
+                                    <th class="border border-slate-300 p-2">المسؤول</th>
+                                    <th class="border border-slate-300 p-2">الرصيد المتاح (لتر)</th>
+                                    <th class="border border-slate-300 p-2">المستبدل</th>
+                                    <th class="border border-slate-300 p-2">الاستهلاك الفعلي</th>
+                                    <th class="border border-slate-300 p-2">المعدل (لتر/س)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${monthReadings.length > 0 ? monthReadings.map(r => `
+                                    <tr>
+                                        <td class="border border-slate-300 p-2">${r.date}</td>
+                                        <td class="border border-slate-300 p-2">${esc(r.operator)}</td>
+                                        <td class="border border-slate-300 p-2">${Math.round(r.availableLiters).toLocaleString()}</td>
+                                        <td class="border border-slate-300 p-2">${r.replaced}</td>
+                                        <td class="border border-slate-300 p-2 font-bold">${Math.round(r.actualConsumedLiters).toLocaleString()} لتر</td>
+                                        <td class="border border-slate-300 p-2">${r.actualRateHr.toFixed(1)}</td>
+                                    </tr>
+                                `).join('') : `<tr><td colspan="6" class="border border-slate-300 p-3 text-center text-slate-500">لا توجد قراءات ثلاثاء مسجلة لهذا الشهر</td></tr>`}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div>
+                        <h3 class="font-bold text-sm text-slate-800 mb-2 border-b border-slate-200 pb-1">ثانياً: ملخص قراءات التشغيل اليومية (قبل وبعد العمل)</h3>
+                        <table class="w-full text-right border-collapse border border-slate-300 text-xs">
+                            <thead class="bg-slate-100">
+                                <tr>
+                                    <th class="border border-slate-300 p-2">التاريخ</th>
+                                    <th class="border border-slate-300 p-2">المخارج العاملة</th>
+                                    <th class="border border-slate-300 p-2">الساعات</th>
+                                    <th class="border border-slate-300 p-2">الاستهلاك الفعلي</th>
+                                    <th class="border border-slate-300 p-2">الاستهلاك النظري</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${monthShifts.length > 0 ? monthShifts.map(s => `
+                                    <tr>
+                                        <td class="border border-slate-300 p-2">${s.date}</td>
+                                        <td class="border border-slate-300 p-2">${s.outletsUsed}</td>
+                                        <td class="border border-slate-300 p-2">${s.hoursWorked}</td>
+                                        <td class="border border-slate-300 p-2 font-bold">${Math.round(s.actualConsumed).toLocaleString()} لتر</td>
+                                        <td class="border border-slate-300 p-2">${Math.round(s.theoConsumed).toLocaleString()} لتر</td>
+                                    </tr>
+                                `).join('') : `<tr><td colspan="5" class="border border-slate-300 p-3 text-center text-slate-500">لا توجد قراءات يومية مسجلة لهذا الشهر</td></tr>`}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="pt-8 grid grid-cols-3 gap-6 text-center text-xs font-bold text-slate-700">
+                        <div>توقيع فني الغازات الطبية<br><br>....................................</div>
+                        <div>اعتماد مدير الهندسة الطبية<br><br>....................................</div>
+                        <div>اعتماد مدير المستشفى<br><br>....................................</div>
+                    </div>
+                </div>
+            `;
+
+            document.getElementById('monthly-pdf-preview-container').innerHTML = reportHtml;
+            document.getElementById('monthly-pdf-report').innerHTML = reportHtml;
+            document.getElementById('monthly-pdf-modal').classList.remove('hidden');
+            lucide.createIcons();
+        };
+
+        window.closeMonthlyPDFModal = function() {
+            document.getElementById('monthly-pdf-modal').classList.add('hidden');
+        };
+
+        window.triggerPrintPDF = function() {
+            window.print();
+        };
+
+        // تصدير السجل إلى ملف CSV متوافق مع Excel
+        window.exportToCSV = function() {
+            let csv = "\uFEFFالتاريخ,المسؤول,ضغط ضفة A,عدد A,ضغط ضفة B,عدد B,ضغط احتياطي 1,عدد 1,ضغط احتياطي 2,عدد 2,الرصيد المتاح (لتر),أسطوانات مستبدلة,الاستهلاك الفعلي (لتر),المعدل الفعلي (لتر/ساعة)\n";
+            appState.readings.forEach(r => {
+                csv += `${r.date},"${String(r.operator).replace(/"/g, '""')}",${r.pressures[0]},${r.banksCount[0]},${r.pressures[1]},${r.banksCount[1]},${r.pressures[2]},${r.banksCount[2]},${r.pressures[3]},${r.banksCount[3]},${r.availableLiters},${r.replaced},${r.actualConsumedLiters},${r.actualRateHr.toFixed(1)}\n`;
+            });
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = `سجل_استهلاك_الأكسجين_${localDate()}.csv`;
+            link.click();
+            showToast("تم تصدير ملف Excel (CSV) بنجاح.", "success");
+        };
+
+        // تحميل ملف Backup كامل للبيانات بصيغة JSON
+        window.exportBackupJSON = function() {
+            try {
+                const payload = {
+                    app: "oxygen_tracker",
+                    exportedAt: new Date().toISOString(),
+                    data: appState
+                };
+                const jsonStr = JSON.stringify(payload, null, 2);
+                const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8;' });
+                const link = document.createElement("a");
+                link.href = URL.createObjectURL(blob);
+                link.download = `oxygen_backup_${localDate()}.json`;
+                link.click();
+                showToast("تم تحميل ملف Backup للبيانات بنجاح.", "success");
+            } catch (err) {
+                console.error("Backup export error:", err);
+                showToast("تعذر إنشاء ملف Backup.", "error");
+            }
+        };
+
+        // استعادة البيانات من ملف Backup (JSON) ومزامنتها
+        window.importBackupJSON = function(event) {
+            const file = event.target.files?.[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = async function(e) {
+                try {
+                    const parsed = JSON.parse(e.target.result);
+                    const restored = parsed?.data ? parsed.data : parsed;
+
+                    if (!restored || typeof restored !== 'object' || !restored.config) {
+                        throw new Error("صيغة ملف Backup غير متوافقة");
+                    }
+
+                    appState = {
+                        config: { ...appState.config, ...(restored.config || {}) },
+                        dailyShifts: Array.isArray(restored.dailyShifts) ? restored.dailyShifts : [],
+                        dailySwaps: Array.isArray(restored.dailySwaps) ? restored.dailySwaps : [],
+                        readings: Array.isArray(restored.readings) ? restored.readings : []
+                    };
+
+                    ensureInitialBaseline();
+                    await saveState();
+                    applyConfigToInputs();
+                    recalculateAll(false);
+                    renderDailyShifts();
+                    renderDailySwaps();
+                    renderReadingsTable();
+                    showToast("تمت استعادة البيانات من ملف Backup وتحديث السحابة بنجاح.", "success");
+                } catch (err) {
+                    console.error("Backup import error:", err);
+                    showToast("ملف Backup غير صالح أو تالف، يرجى اختيار ملف صحيح.", "error");
+                } finally {
+                    event.target.value = "";
+                }
+            };
+            reader.readAsText(file);
+        };
+
+        // استعادة الإعدادات الافتراضية
+        let resetArmed = null;
+        window.resetToDefaults = async function() {
+            if (!resetArmed) {
+                showToast("سيتم مسح كل البيانات. اضغط الزر مرة أخرى خلال 5 ثوانٍ للتأكيد (سيُنزَّل Backup تلقائياً).", "error");
+                resetArmed = setTimeout(() => { resetArmed = null; }, 5000);
+                return;
+            }
+            clearTimeout(resetArmed); resetArmed = null;
+            exportBackupJSON();
+            appState = {
+                config: { days: 4, hours: 8, pFull: 100, pSwitch: 30, outlets: 2, flowPerOutlet: 4, flowHr: 480, totalCyl: 25, emptyStore: 0, banks: [4, 3, 2, 2] },
+                dailyShifts: [],
+                dailySwaps: [],
+                readings: []
+            };
+            ensureInitialBaseline();
+            await saveState();
+            applyConfigToInputs();
+            recalculateAll(false);
+            renderDailyShifts();
+            renderDailySwaps();
+            renderReadingsTable();
+            showToast("تمت استعادة الإعدادات الافتراضية وحفظها في السحابة.", "info");
+        };
+
+        // نظام التنبيهات المرئية (Toast) بديل alert
+        function showToast(message, type = "info") {
+            const container = document.getElementById('toast-container');
+            const colors = {
+                success: "bg-emerald-600 text-white",
+                error: "bg-rose-600 text-white",
+                info: "bg-slate-800 text-white"
+            };
+            const toast = document.createElement('div');
+            toast.className = `${colors[type] || colors.info} px-4 py-3 rounded-xl shadow-lg text-sm font-semibold flex items-center justify-between gap-3 pointer-events-auto transition-all`;
+            const msgEl = document.createElement('span'); msgEl.textContent = message; toast.appendChild(msgEl);
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+    </script>
+</body>
+</html>
